@@ -495,6 +495,26 @@
       await this.updateItem(id, { stock: nextStock });
     }
 
+    async resetAllStockToZero() {
+      if (this.mode === 'firebase' && this.fb) {
+        const { db, fsMod } = this.fb;
+        const items = this.state.items || [];
+        // Firestore writeBatch 上限為 500 筆，分批處理以策安全
+        for (let i = 0; i < items.length; i += 400) {
+          const batch = fsMod.writeBatch(db);
+          const chunk = items.slice(i, i + 400);
+          for (const item of chunk) {
+            batch.update(fsMod.doc(db, 'catalog_items', item.id), { stock: 0 });
+          }
+          await batch.commit();
+        }
+      } else {
+        this.state.items = this.state.items.map((item) => ({ ...item, stock: 0 }));
+        this.saveLocalItems();
+        this.notify();
+      }
+    }
+
     async resetDefaultItems() {
       if (this.mode === 'firebase' && this.fb) {
         const { db, fsMod } = this.fb;

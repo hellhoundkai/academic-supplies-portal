@@ -536,6 +536,10 @@ class AdminView {
               class="px-4 py-2 text-sm font-semibold rounded-lg bg-navy-900 hover:bg-navy-800 text-white transition-colors">
               ${this.showAddForm ? '收合新增表單' : '＋ 新增文具項目'}
             </button>
+            <button type="button" id="zeroAllStockBtn"
+              class="px-3 py-2 text-xs font-semibold rounded-lg border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors">
+              🧹 全部庫存歸 0
+            </button>
             <button type="button" id="resetDefaultItemsBtn"
               class="px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100">
               還原預設 70 項
@@ -600,7 +604,7 @@ class AdminView {
                 <th class="px-3 py-2.5 text-left">分類</th>
                 <th class="px-3 py-2.5 text-left">品項名稱與規格參考</th>
                 <th class="px-3 py-2.5 text-center w-16">單位</th>
-                <th class="px-3 py-2.5 text-center w-44">目前庫存量</th>
+                <th class="px-3 py-2.5 text-center w-56">目前庫存量</th>
                 <th class="px-3 py-2.5 text-center w-24">警示值</th>
                 <th class="px-3 py-2.5 text-center w-24">前台狀態</th>
                 <th class="px-3 py-2.5 text-center w-32">操作</th>
@@ -665,6 +669,14 @@ class AdminView {
                             }" />
                           <button type="button" data-action="stock-delta" data-item-id="${escapeHtml(item.id)}" data-delta="1"
                             class="w-7 h-7 rounded border border-slate-300 hover:bg-slate-100 font-bold text-slate-700">＋</button>
+                          <button type="button" data-action="stock-zero" data-item-id="${escapeHtml(item.id)}"
+                            ${Number(item.stock) === 0 ? 'disabled' : ''}
+                            title="將此品項庫存歸 0"
+                            class="ml-1 px-2 h-7 rounded border text-xs font-medium transition-colors ${
+                              Number(item.stock) === 0
+                                ? 'border-slate-200 text-slate-300 cursor-not-allowed'
+                                : 'border-rose-200 text-rose-600 hover:bg-rose-50'
+                            }">歸0</button>
                         </div>
                         ${isLow ? `<div class="text-[11px] text-center text-amber-700 font-medium mt-0.5">⚠️ 低於警示庫存</div>` : ''}
                       </td>
@@ -1042,6 +1054,17 @@ class AdminView {
       this.onToast?.(`已新增文具項目「${name}」`, 'success');
     });
 
+    container.querySelector('#zeroAllStockBtn')?.addEventListener('click', async () => {
+      if (confirm('確定要將「全部文具品項」的目前庫存量都歸 0 嗎？\n（此動作會立即更新所有品項庫存為 0）')) {
+        try {
+          await this.store.resetAllStockToZero();
+          this.onToast?.('已將全部文具庫存量歸 0', 'success');
+        } catch (err) {
+          this.onToast?.(`全部歸 0 失敗：${err.message}`, 'error');
+        }
+      }
+    });
+
     container.querySelector('#resetDefaultItemsBtn')?.addEventListener('click', async () => {
       if (confirm('確定要還原為預設的 70 項標準文具清單嗎？您自行新增的品項與庫存數將被覆蓋。')) {
         await this.store.resetDefaultItems();
@@ -1059,6 +1082,14 @@ class AdminView {
       inp.addEventListener('change', async (e) => {
         await this.store.setStock(e.target.dataset.itemId, Number(e.target.value));
         this.onToast?.('已更新庫存量', 'success');
+      });
+    });
+
+    container.querySelectorAll('[data-action="stock-zero"]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const item = this.store.getState().items.find((i) => i.id === btn.dataset.itemId);
+        await this.store.setStock(btn.dataset.itemId, 0);
+        this.onToast?.(`已將「${item?.name || '該品項'}」庫存歸 0`, 'info');
       });
     });
 
