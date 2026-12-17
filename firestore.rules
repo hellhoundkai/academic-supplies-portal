@@ -159,7 +159,7 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidSystemConfig(data) {
-      let allowedFields = [
+      let requiredFields = [
         'directorEmail',
         'backupAdminEmails',
         'academicYear',
@@ -167,8 +167,17 @@ service cloud.firestore {
         'deadline',
         'organizationTitle'
       ];
+      let allowedFields = [
+        'directorEmail',
+        'backupAdminEmails',
+        'academicYear',
+        'semester',
+        'deadline',
+        'organizationTitle',
+        'staffList'
+      ];
       return hasOnlyAllowedFields(allowedFields) &&
-        hasRequiredFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
         isValidLowercaseEmail(data.directorEmail) &&
         isValidBackupAdminEmails(data.backupAdminEmails) &&
         data.academicYear is string &&
@@ -181,7 +190,8 @@ service cloud.firestore {
         data.deadline.size() <= 60 &&
         data.organizationTitle is string &&
         data.organizationTitle.size() >= 1 &&
-        data.organizationTitle.size() <= 120;
+        data.organizationTitle.size() <= 120 &&
+        (!('staffList' in data) || (data.staffList is list && data.staffList.size() <= 50));
     }
 
     function isValidCatalogItem(data, itemId) {
@@ -264,6 +274,59 @@ service cloud.firestore {
         (data.items.size() + data.specialItems.size()) >= 1;
     }
 
+    function isValidInventoryLog(data, logId) {
+      let allowedFields = [
+        'id',
+        'type',
+        'itemId',
+        'itemName',
+        'unit',
+        'quantity',
+        'stockBefore',
+        'stockAfter',
+        'staffId',
+        'staffTitle',
+        'staffName',
+        'note',
+        'createdAt',
+        'operatorEmail'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(allowedFields) &&
+        data.id is string &&
+        data.id == logId &&
+        data.id.size() >= 1 &&
+        data.id.size() <= 80 &&
+        data.type in ['in', 'out'] &&
+        data.itemId is string &&
+        data.itemId.size() >= 1 &&
+        data.itemId.size() <= 80 &&
+        data.itemName is string &&
+        data.itemName.size() >= 1 &&
+        data.itemName.size() <= 120 &&
+        data.unit is string &&
+        data.unit.size() >= 1 &&
+        data.unit.size() <= 20 &&
+        data.quantity is number &&
+        data.quantity >= 1 &&
+        data.quantity <= 1000000 &&
+        data.stockBefore is number &&
+        data.stockBefore >= 0 &&
+        data.stockAfter is number &&
+        data.stockAfter >= 0 &&
+        data.staffId is string &&
+        data.staffId.size() <= 80 &&
+        data.staffTitle is string &&
+        data.staffTitle.size() <= 60 &&
+        data.staffName is string &&
+        data.staffName.size() <= 60 &&
+        data.note is string &&
+        data.note.size() <= 300 &&
+        isValidDateString(data.createdAt) &&
+        data.operatorEmail is string &&
+        data.operatorEmail.size() <= 150;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -315,6 +378,15 @@ service cloud.firestore {
         areImmutableFieldsUnchanged(['id', 'createdAt']) &&
         isValidSupplyRequest(request.resource.data, requestId);
 
+      allow delete: if isAdmin();
+    }
+
+    // Inventory purchase-in and staff pickup logs
+    match /inventory_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidInventoryLog(request.resource.data, logId);
+      allow update: if false;
       allow delete: if isAdmin();
     }
 

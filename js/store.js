@@ -1,10 +1,11 @@
 (function (global) {
   const App = (global.SupplyApp = global.SupplyApp || {});
-  const { DEFAULT_ITEMS, DEFAULT_SETTINGS } = App;
+  const { DEFAULT_ITEMS, DEFAULT_SETTINGS, DEFAULT_STAFF } = App;
 
   const STORAGE_KEYS = {
     ITEMS: 'academic_supplies_items_v1',
     REQUESTS: 'academic_supplies_requests_v1',
+    LOGS: 'academic_supplies_logs_v1',
     SETTINGS: 'academic_supplies_settings_v1',
     SESSION: 'academic_supplies_admin_session_v1',
   };
@@ -39,10 +40,14 @@
       this.fb = null; // { app, auth, db, appMod, authMod, fsMod }
       this.unsubscribers = [];
       this.unsubRequests = null;
+      this.unsubLogs = null;
+      this.logsCloudRestricted = false;
+      this.staffCloudRestricted = false;
 
       this.state = {
         items: [],
         requests: [],
+        inventoryLogs: [],
         settings: deepClone(DEFAULT_SETTINGS),
         currentUser: null,
         loading: true,
@@ -118,6 +123,10 @@
           this.state.settings = {
             ...deepClone(DEFAULT_SETTINGS),
             ...parsed,
+            staffList:
+              Array.isArray(parsed.staffList) && parsed.staffList.length > 0
+                ? parsed.staffList
+                : deepClone(DEFAULT_STAFF),
             firebaseConfig: {
               ...deepClone(DEFAULT_SETTINGS.firebaseConfig),
               ...(parsed.firebaseConfig || {}),
@@ -138,6 +147,9 @@
 
         const savedRequests = localStorage.getItem(STORAGE_KEYS.REQUESTS);
         this.state.requests = savedRequests ? JSON.parse(savedRequests) : [];
+
+        const savedLogs = localStorage.getItem(STORAGE_KEYS.LOGS);
+        this.state.inventoryLogs = savedLogs ? JSON.parse(savedLogs) : [];
 
         const savedSession = sessionStorage.getItem(STORAGE_KEYS.SESSION);
         if (savedSession) {
@@ -162,6 +174,10 @@
 
     saveLocalRequests() {
       localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(this.state.requests));
+    }
+
+    saveLocalLogs() {
+      localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(this.state.inventoryLogs));
     }
 
     saveLocalSettings() {
@@ -202,6 +218,10 @@
               this.state.settings = {
                 ...this.state.settings,
                 ...remote,
+                staffList:
+                  Array.isArray(remote.staffList) && remote.staffList.length > 0
+                    ? remote.staffList
+                    : this.getStaffList(),
                 firebaseConfig: this.state.settings.firebaseConfig,
               };
               this.saveLocalSettings();
@@ -265,12 +285,15 @@
                 authProvider: 'google',
               };
               this.startRequestsListener();
+              this.startLogsListener();
             } else {
               this.stopRequestsListener();
+              this.stopLogsListener();
               this.state.currentUser = null;
             }
           } else {
             this.stopRequestsListener();
+            this.stopLogsListener();
             this.state.currentUser = null;
           }
           this.state.loading = false;
@@ -319,8 +342,43 @@
       }
     }
 
+    startLogsListener() {
+      if (!this.fb || this.unsubLogs) return;
+      const { db, fsMod } = this.fb;
+      const logsCol = fsMod.collection(db, 'inventory_logs');
+      this.unsubLogs = fsMod.onSnapshot(
+        logsCol,
+        (snap) => {
+          this.logsCloudRestricted = false;
+          const list = [];
+          snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+          this.state.inventoryLogs = list;
+          this.saveLocalLogs();
+          this.notify();
+        },
+        (err) => {
+          console.warn('監聽 inventory_logs 權限或連線錯誤（暫用本機紀錄）:', err);
+          if (err?.code === 'permission-denied') {
+            this.logsCloudRestricted = true;
+            this.notify();
+          }
+        }
+      );
+    }
+
+    stopLogsListener() {
+      if (this.unsubLogs) {
+        try {
+          this.unsubLogs();
+        } catch (_) {}
+        this.unsubLogs = null;
+      }
+    }
+
     cleanupFirebaseListeners() {
       this.stopRequestsListener();
+      this.stopLogsListener();
       for (const unsub of this.unsubscribers) {
         try {
           unsub();
@@ -400,6 +458,7 @@
         authProvider: 'google',
       };
       this.startRequestsListener();
+      this.startLogsListener();
       this.notify();
       return this.state.currentUser;
     }
@@ -427,6 +486,7 @@
 
     async signOut() {
       this.stopRequestsListener();
+      this.stopLogsListener();
       if (this.mode === 'firebase' && this.fb) {
         await this.fb.authMod.signOut(this.fb.auth);
       }
@@ -662,6 +722,115 @@
       }
     }
 
+    // ===== 教務處職位與人員名單管理 =====
+    getStaffList() {
+      const list = this.state.settings?.staffList;
+      if (Array.isArray(list) && list.length > 0) {
+        return list;
+      }
+      return deepClone(DEFAULT_STAFF);
+    }
+
+    async updateStaffList(nextList) {
+      const cleaned = (nextList || [])
+        .map((s, idx) => ({
+          id: String(s.id || generateId(`staff-${idx + 1}`)).trim(),
+          department: String(s.department || '教務處').trim() || '教務處',
+          title: String(s.title || '').trim(),
+          name: String(s.name || '').trim(),
+        }))
+        .filter((s) => s.title || s.name);
+
+      await this.updateSettings({ staffList: cleaned });
+      return cleaned;
+    }
+
+    async resetDefaultStaff() {
+      const defaults = deepClone(DEFAULT_STAFF);
+      await this.updateSettings({ staffList: defaults });
+      return defaults;
+    }
+
+    // ===== 快速登記買入（入庫）與同仁領取（出庫） =====
+    async recordInventoryTransaction({ type, itemId, quantity, staffId = '', staffTitle = '', staffName = '', note = '' }) {
+      const qty = Math.max(1, Math.floor(Number(quantity) || 0));
+      if (!qty) throw new Error('請輸入大於 0 的數量');
+
+      const item = this.state.items.find((i) => i.id === itemId);
+      if (!item) throw new Error('找不到指定的文具品項');
+
+      const txType = type === 'out' ? 'out' : 'in';
+      const stockBefore = Math.max(0, Number(item.stock) || 0);
+      const stockAfter = txType === 'in' ? stockBefore + qty : Math.max(0, stockBefore - qty);
+
+      const logDoc = {
+        id: generateId('log'),
+        type: txType,
+        itemId: item.id,
+        itemName: item.name,
+        unit: item.unit || '個',
+        quantity: qty,
+        stockBefore,
+        stockAfter,
+        staffId: txType === 'out' ? String(staffId || '').trim() : '',
+        staffTitle: txType === 'out' ? String(staffTitle || '').trim() : '',
+        staffName: txType === 'out' ? String(staffName || '').trim() : '',
+        note: String(note || '').trim(),
+        createdAt: new Date().toISOString(),
+        operatorEmail: this.state.currentUser?.email || '',
+      };
+
+      // 1. 先更新庫存
+      await this.updateItem(item.id, { stock: stockAfter });
+
+      // 2. 寫入進出紀錄
+      if (this.mode === 'firebase' && this.fb) {
+        const { db, fsMod } = this.fb;
+        try {
+          await fsMod.setDoc(fsMod.doc(db, 'inventory_logs', logDoc.id), logDoc);
+          this.logsCloudRestricted = false;
+        } catch (err) {
+          console.warn('寫入 Firestore inventory_logs 失敗，改存本機快取:', err);
+          if (err?.code === 'permission-denied') {
+            this.logsCloudRestricted = true;
+          }
+          this.state.inventoryLogs = [logDoc, ...this.state.inventoryLogs];
+          this.saveLocalLogs();
+          this.notify();
+        }
+      } else {
+        this.state.inventoryLogs = [logDoc, ...this.state.inventoryLogs];
+        this.saveLocalLogs();
+        this.notify();
+      }
+
+      return logDoc;
+    }
+
+    async deleteInventoryLog(logId, revertStock = true) {
+      const target = this.state.inventoryLogs.find((l) => l.id === logId);
+      if (!target) return;
+
+      if (revertStock && target.itemId) {
+        const delta = target.type === 'in' ? -Number(target.quantity || 0) : Number(target.quantity || 0);
+        await this.adjustStock(target.itemId, delta);
+      }
+
+      if (this.mode === 'firebase' && this.fb && !this.logsCloudRestricted) {
+        const { db, fsMod } = this.fb;
+        try {
+          await fsMod.deleteDoc(fsMod.doc(db, 'inventory_logs', logId));
+          return;
+        } catch (err) {
+          console.warn('刪除 Firestore inventory_logs 失敗:', err);
+        }
+      }
+
+      this.state.inventoryLogs = this.state.inventoryLogs.filter((l) => l.id !== logId);
+      this.saveLocalLogs();
+      this.notify();
+    }
+
     // ===== 系統設定（含修改教務主任 Google 信箱） =====
     async updateSettings(patch) {
       const nextSettings = {
@@ -690,18 +859,30 @@
 
       if (this.mode === 'firebase' && this.fb) {
         const { db, fsMod } = this.fb;
-        await fsMod.setDoc(
-          fsMod.doc(db, 'system_config', 'main'),
-          {
-            directorEmail: nextSettings.directorEmail,
-            backupAdminEmails: nextSettings.backupAdminEmails || [],
-            academicYear: nextSettings.academicYear,
-            semester: nextSettings.semester,
-            deadline: nextSettings.deadline,
-            organizationTitle: nextSettings.organizationTitle,
-          },
-          { merge: true }
-        );
+        const basePayload = {
+          directorEmail: nextSettings.directorEmail,
+          backupAdminEmails: nextSettings.backupAdminEmails || [],
+          academicYear: nextSettings.academicYear,
+          semester: nextSettings.semester,
+          deadline: nextSettings.deadline,
+          organizationTitle: nextSettings.organizationTitle,
+        };
+        const fullPayload = {
+          ...basePayload,
+          staffList: this.getStaffList(),
+        };
+        try {
+          await fsMod.setDoc(fsMod.doc(db, 'system_config', 'main'), fullPayload, { merge: true });
+          this.staffCloudRestricted = false;
+        } catch (err) {
+          if (err?.code === 'permission-denied') {
+            this.staffCloudRestricted = true;
+            // 若 Firestore 規則尚未更新以允許 staffList，先寫回原有 6 欄位以免影響其他設定
+            await fsMod.setDoc(fsMod.doc(db, 'system_config', 'main'), basePayload, { merge: true });
+          } else {
+            throw err;
+          }
+        }
       } else if (
         this.state.currentUser &&
         this.state.currentUser.authProvider === 'local-demo' &&
@@ -739,10 +920,11 @@
       return JSON.stringify(
         {
           exportedAt: new Date().toISOString(),
-          version: 1,
+          version: 2,
           settings: this.state.settings,
           items: this.state.items,
           requests: this.state.requests,
+          inventoryLogs: this.state.inventoryLogs,
         },
         null,
         2
@@ -756,15 +938,23 @@
       }
       this.state.items = parsed.items;
       this.state.requests = parsed.requests;
+      if (Array.isArray(parsed.inventoryLogs)) {
+        this.state.inventoryLogs = parsed.inventoryLogs;
+      }
       if (parsed.settings) {
         this.state.settings = {
           ...deepClone(DEFAULT_SETTINGS),
           ...parsed.settings,
+          staffList:
+            Array.isArray(parsed.settings.staffList) && parsed.settings.staffList.length > 0
+              ? parsed.settings.staffList
+              : deepClone(DEFAULT_STAFF),
         };
       }
       if (this.mode === 'local') {
         this.saveLocalItems();
         this.saveLocalRequests();
+        this.saveLocalLogs();
         this.saveLocalSettings();
         this.notify();
       } else if (this.fb) {
@@ -777,6 +967,18 @@
           batch.set(fsMod.doc(db, 'supply_requests', req.id), req);
         }
         await batch.commit();
+        if (Array.isArray(parsed.inventoryLogs) && parsed.inventoryLogs.length > 0) {
+          try {
+            const logBatch = fsMod.writeBatch(db);
+            for (const log of parsed.inventoryLogs) {
+              logBatch.set(fsMod.doc(db, 'inventory_logs', log.id), log);
+            }
+            await logBatch.commit();
+          } catch (err) {
+            console.warn('還原 inventory_logs 至雲端失敗，改存本機:', err);
+            this.saveLocalLogs();
+          }
+        }
         if (parsed.settings) {
           await this.updateSettings(parsed.settings);
         }

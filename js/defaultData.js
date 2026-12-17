@@ -18,6 +18,21 @@
     '幹事/其他',
   ];
 
+  App.DEFAULT_STAFF = [
+    { id: 'staff-01', department: '教務處', title: '教務主任', name: '郭人豪' },
+    { id: 'staff-02', department: '教務處', title: '教學組長', name: '陳泊旭' },
+    { id: 'staff-03', department: '教務處', title: '註冊組長', name: '陳淑如' },
+    { id: 'staff-04', department: '教務處', title: '設備組長', name: '薛朝昇' },
+    { id: 'staff-05', department: '教務處', title: '資訊組長', name: '王朝葦' },
+    { id: 'staff-06', department: '教務處', title: '課研組長', name: '黃裕文' },
+    { id: 'staff-07', department: '教務處', title: '副組長', name: '趙彩杏' },
+    { id: 'staff-08', department: '教務處', title: '資訊秘書', name: '林麗香' },
+    { id: 'staff-09', department: '教務處', title: '系統師', name: '桑愷婕' },
+    { id: 'staff-10', department: '教務處', title: '註冊協辦', name: '盧國峯' },
+    { id: 'staff-11', department: '教務處', title: '教學協辦', name: '葉育玲' },
+    { id: 'staff-12', department: '教務處', title: '設備協辦', name: '鄭士鴻' },
+  ];
+
   App.DEFAULT_SETTINGS = {
     directorEmail: 'director.academic@gmail.com',
     backupAdminEmails: [],
@@ -25,6 +40,7 @@
     semester: '1',
     deadline: '12 月 21 日(一)',
     organizationTitle: '教務處行政人員文具、耗材暨設備採購需求登記表',
+    staffList: App.DEFAULT_STAFF.map((s) => ({ ...s })),
     firebaseConfig: {
       apiKey: '',
       authDomain: '',

@@ -247,13 +247,26 @@ class FormView {
               <!-- 申請人姓名 -->
               <div class="lg:col-span-7 space-y-1.5">
                 <label for="applicantNameInput" class="block text-sm font-semibold text-navy-900">申請人姓名 <span class="text-rose-500">*</span></label>
-                <input
-                  type="text"
-                  id="applicantNameInput"
-                  placeholder="請輸入您的姓名"
-                  value="${escapeHtml(this.draft.applicantName)}"
-                  class="w-full sm:w-72 px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-navy-600"
-                />
+                <div class="flex flex-wrap items-center gap-2">
+                  <select
+                    id="quickStaffSelect"
+                    class="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-navy-600"
+                  >
+                    <option value="">快速帶入教務處同仁…</option>
+                    ${(this.store.getStaffList ? this.store.getStaffList() : [])
+                      .map(
+                        (st) => `<option value="${escapeHtml(st.id)}">${escapeHtml(st.title)}｜${escapeHtml(st.name)}</option>`
+                      )
+                      .join('')}
+                  </select>
+                  <input
+                    type="text"
+                    id="applicantNameInput"
+                    placeholder="請輸入您的姓名"
+                    value="${escapeHtml(this.draft.applicantName)}"
+                    class="flex-1 min-w-[160px] sm:max-w-[220px] px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-navy-600"
+                  />
+                </div>
               </div>
 
               <!-- 繳件期限 -->
@@ -485,6 +498,37 @@ class FormView {
     });
     container.querySelector('#applicantNameInput')?.addEventListener('input', (e) => {
       this.draft.applicantName = e.target.value;
+    });
+    container.querySelector('#quickStaffSelect')?.addEventListener('change', (e) => {
+      const staffId = e.target.value;
+      if (!staffId) return;
+      const staffList = this.store.getStaffList ? this.store.getStaffList() : [];
+      const st = staffList.find((s) => s.id === staffId);
+      if (!st) return;
+
+      this.draft.applicantName = st.name || '';
+      const nameInput = container.querySelector('#applicantNameInput');
+      if (nameInput) nameInput.value = this.draft.applicantName;
+
+      // 依職稱自動對應申請組別
+      const title = st.title || '';
+      let mappedDept = '幹事/其他';
+      if (title.includes('教學')) mappedDept = '教學組';
+      else if (title.includes('註冊')) mappedDept = '註冊組';
+      else if (title.includes('設備')) mappedDept = '設備組';
+      else if (title.includes('資訊') || title.includes('系統師')) mappedDept = '資訊組';
+
+      this.draft.department = mappedDept;
+      this.draft.departmentOther = mappedDept === '幹事/其他' ? title : '';
+
+      container.querySelectorAll('input[name="department"]').forEach((r) => {
+        r.checked = r.value === mappedDept;
+      });
+      const otherInput = container.querySelector('#departmentOtherInput');
+      if (otherInput) {
+        otherInput.value = this.draft.departmentOther;
+        otherInput.classList.toggle('hidden', mappedDept !== '幹事/其他');
+      }
     });
     container.querySelector('#academicYearInput')?.addEventListener('input', (e) => {
       this.draft.academicYear = e.target.value;

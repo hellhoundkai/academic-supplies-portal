@@ -53,7 +53,7 @@ class AdminView {
     this.onPrintRequest = onPrintRequest;
     this.onSignOut = onSignOut;
 
-    this.activeTab = 'requests'; // 'requests' | 'summary' | 'catalog' | 'settings'
+    this.activeTab = 'quicklog'; // 'quicklog' | 'requests' | 'summary' | 'catalog' | 'settings'
     this.reqFilterDept = 'ALL';
     this.reqFilterStatus = 'ALL'; // 'ALL' | 'PENDING' | 'DONE'
     this.reqSearch = '';
@@ -63,6 +63,21 @@ class AdminView {
     this.catalogOnlyLowStock = false;
     this.editingItemId = null;
     this.showAddForm = false;
+
+    // 快速買入／領取狀態
+    this.inSearch = '';
+    this.inItemId = '';
+    this.inQty = 1;
+    this.inNote = '';
+    this.outSearch = '';
+    this.outItemId = '';
+    this.outQty = 1;
+    this.outStaffId = '';
+    this.outNote = '';
+    this.logFilterType = 'ALL'; // 'ALL' | 'in' | 'out'
+    this.logFilterStaff = 'ALL';
+    this.logSearch = '';
+    this.showStaffEditor = false;
   }
 
   getStats(state) {
@@ -162,13 +177,15 @@ class AdminView {
         <!-- 分頁導覽 -->
         <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
           <div class="border-b border-slate-200 px-3 pt-2 flex flex-wrap gap-1 bg-slate-50/70">
+            ${this.renderTabButton('quicklog', '⚡ 快速買入／領取')}
             ${this.renderTabButton('requests', `📋 採購需求單（${stats.totalRequests}）`)}
             ${this.renderTabButton('summary', '📊 品項採購彙總')}
             ${this.renderTabButton('catalog', `📦 文具品項與庫存（${stats.totalItems}）`)}
-            ${this.renderTabButton('settings', '⚙️ 系統設定（教務主任信箱）')}
+            ${this.renderTabButton('settings', '⚙️ 系統設定（信箱與人員）')}
           </div>
 
           <div class="p-5 sm:p-6">
+            ${this.activeTab === 'quicklog' ? this.renderQuickLogTab(state) : ''}
             ${this.activeTab === 'requests' ? this.renderRequestsTab(state) : ''}
             ${this.activeTab === 'summary' ? this.renderSummaryTab(state) : ''}
             ${this.activeTab === 'catalog' ? this.renderCatalogTab(state) : ''}
@@ -192,6 +209,412 @@ class AdminView {
         }">
         ${label}
       </button>
+    `;
+  }
+
+  // ===== 共用：教務處職位與人員名單編輯區塊 =====
+  renderStaffManagerSection(state, { compact = false } = {}) {
+    const staffList = this.store.getStaffList();
+    return `
+      <section class="border border-indigo-200 bg-indigo-50/35 rounded-xl p-4 sm:p-5 space-y-4" data-staff-editor>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-navy-900">👥 教務處職位與人員名單管理</h3>
+            <p class="text-xs sm:text-sm text-slate-600 mt-0.5">
+              可直接修改任何職位的姓名、職稱或新增／刪除人員，儲存後將立即套用於「快速領取登記」與前台表單。
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-action="staff-add-row"
+              class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white border border-indigo-300 text-indigo-700 hover:bg-indigo-50">
+              ＋ 新增職位／人員
+            </button>
+            <button type="button" data-action="staff-reset-default"
+              class="px-3 py-1.5 text-xs font-medium rounded-lg bg-white border border-slate-300 text-slate-600 hover:bg-slate-100">
+              還原預設 12 人
+            </button>
+            ${
+              compact
+                ? `<button type="button" id="closeStaffEditorBtn"
+                    class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-100">
+                    收合
+                  </button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <div class="overflow-x-auto border border-slate-200 rounded-lg bg-white">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-100 text-slate-700 text-xs">
+              <tr>
+                <th class="px-3 py-2 text-left w-28">處室</th>
+                <th class="px-3 py-2 text-left w-40">職位</th>
+                <th class="px-3 py-2 text-left">姓名（可直接修改）</th>
+                <th class="px-3 py-2 text-center w-20">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200" data-staff-tbody>
+              ${staffList
+                .map(
+                  (st) => `
+                    <tr data-staff-row data-staff-id="${escapeHtml(st.id)}">
+                      <td class="px-2.5 py-1.5">
+                        <input type="text" data-staff-field="department" value="${escapeHtml(st.department || '教務處')}"
+                          class="w-full px-2 py-1 text-sm border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+                      </td>
+                      <td class="px-2.5 py-1.5">
+                        <input type="text" data-staff-field="title" value="${escapeHtml(st.title || '')}" placeholder="例：教學組長"
+                          class="w-full px-2 py-1 text-sm border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+                      </td>
+                      <td class="px-2.5 py-1.5">
+                        <input type="text" data-staff-field="name" value="${escapeHtml(st.name || '')}" placeholder="請輸入姓名"
+                          class="w-full px-2 py-1 text-sm font-medium border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+                      </td>
+                      <td class="px-2.5 py-1.5 text-center">
+                        <button type="button" data-action="staff-remove-row"
+                          class="px-2 py-1 text-xs rounded border border-rose-200 text-rose-600 hover:bg-rose-50">刪除</button>
+                      </td>
+                    </tr>
+                  `
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-xs text-slate-500">共 ${staffList.length} 位人員；修改完成後請點擊右側按鈕儲存。</span>
+          <button type="button" data-action="staff-save-all"
+            class="px-4 py-2 text-sm font-semibold rounded-lg bg-navy-900 hover:bg-navy-800 text-white transition-colors">
+            💾 儲存教務處人員名單
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  buildItemSelectOptions(items, searchQuery, selectedId) {
+    const catMap = new Map(CATEGORIES.map((c) => [c.id, `${c.code}、${c.name}`]));
+    const q = String(searchQuery || '').trim().toLowerCase();
+    const list = items.filter((item) => {
+      if (!q) return true;
+      const catName = catMap.get(item.categoryId) || '';
+      return (
+        item.name.toLowerCase().includes(q) ||
+        (item.specHint || '').toLowerCase().includes(q) ||
+        catName.toLowerCase().includes(q)
+      );
+    });
+
+    if (list.length === 0) {
+      return '<option value="">— 找不到符合的文具品項 —</option>';
+    }
+
+    return list
+      .map((item) => {
+        const cat = CATEGORIES.find((c) => c.id === item.categoryId);
+        const prefix = cat ? `[${cat.code}] ` : '';
+        const selected = item.id === selectedId ? 'selected' : '';
+        return `<option value="${escapeHtml(item.id)}" ${selected}>${escapeHtml(prefix + item.name)}（庫存 ${Number(item.stock) || 0} ${escapeHtml(item.unit)}）</option>`;
+      })
+      .join('');
+  }
+
+  // ===== 分頁 0：快速登記買入與同仁領取 =====
+  renderQuickLogTab(state) {
+    const items = state.items || [];
+    const staffList = this.store.getStaffList();
+    const logs = state.inventoryLogs || [];
+
+    if (!this.inItemId && items.length > 0) this.inItemId = items[0].id;
+    if (!this.outItemId && items.length > 0) this.outItemId = items[0].id;
+    if (!this.outStaffId && staffList.length > 0) this.outStaffId = staffList[0].id;
+    if (this.outStaffId && !staffList.some((s) => s.id === this.outStaffId) && staffList.length > 0) {
+      this.outStaffId = staffList[0].id;
+    }
+
+    const selectedStaff = staffList.find((s) => s.id === this.outStaffId) || staffList[0] || null;
+    const inItem = items.find((i) => i.id === this.inItemId) || items[0] || null;
+    const outItem = items.find((i) => i.id === this.outItemId) || items[0] || null;
+
+    // 篩選紀錄
+    const q = this.logSearch.trim().toLowerCase();
+    const filteredLogs = logs.filter((log) => {
+      if (this.logFilterType !== 'ALL' && log.type !== this.logFilterType) return false;
+      if (this.logFilterStaff !== 'ALL') {
+        if (log.type !== 'out') return false;
+        const staffKey = log.staffId || `${log.staffTitle}|${log.staffName}`;
+        if (staffKey !== this.logFilterStaff && log.staffName !== this.logFilterStaff) return false;
+      }
+      if (q) {
+        const hay = [log.itemName, log.staffTitle, log.staffName, log.note, log.unit]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayInCount = logs.filter((l) => l.type === 'in' && (l.createdAt || '').startsWith(todayStr)).length;
+    const todayOutCount = logs.filter((l) => l.type === 'out' && (l.createdAt || '').startsWith(todayStr)).length;
+
+    return `
+      <div class="space-y-6">
+        ${
+          this.store.mode === 'firebase' && (this.store.logsCloudRestricted || this.store.staffCloudRestricted)
+            ? `<div class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-900">
+                <strong>提示：</strong>偵測到 Firebase 安全規則尚未更新，庫存數量仍會即時同步雲端，但「買入／領取明細」與「人員名單異動」目前暫存於本機瀏覽器。若需跨裝置同步，請將專案最新的 <code>firestore.rules</code> 貼上至 Firebase Console → Firestore Rules 並發佈。
+              </div>`
+            : ''
+        }
+
+        <!-- 雙欄快速操作面板 -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- 左：快速登記買入（入庫） -->
+          <form id="quickPurchaseInForm" class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-5 flex flex-col justify-between space-y-4">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-base sm:text-lg font-bold text-emerald-900">📥 快速登記買入（入庫）</h2>
+                  <p class="text-xs text-emerald-700 mt-0.5">買回文具耗材後立即登記，系統自動加進目前庫存</p>
+                </div>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold shrink-0">
+                  今日已入庫 ${todayInCount} 筆
+                </span>
+              </div>
+
+              <div class="space-y-2">
+                <label class="block text-xs font-semibold text-slate-700">1. 搜尋並選擇品項</label>
+                <input type="search" id="quickInSearch" value="${escapeHtml(this.inSearch)}"
+                  placeholder="輸入關鍵字快速篩選（如：原子筆、影印紙、A4...）"
+                  class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+                <select id="quickInItemSelect" name="itemId" required
+                  class="w-full px-3 py-2 text-sm font-medium border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600">
+                  ${this.buildItemSelectOptions(items, this.inSearch, this.inItemId)}
+                </select>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">2. 買入數量（單位：${escapeHtml(inItem?.unit || '個')}）</label>
+                  <input type="number" id="quickInQtyInput" name="quantity" min="1" max="99999" required value="${Number(this.inQty) || 1}"
+                    class="w-full px-3 py-2 text-base font-bold text-center border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+                  <div class="flex flex-wrap gap-1.5 mt-2">
+                    ${[1, 5, 10, 20, 50]
+                      .map(
+                        (n) => `<button type="button" data-action="quick-in-add-qty" data-qty="${n}"
+                          class="px-2.5 py-1 text-xs font-semibold rounded-md bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100">+${n}</button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">3. 備註（選填）</label>
+                  <input type="text" id="quickInNoteInput" name="note" value="${escapeHtml(this.inNote)}"
+                    placeholder="例：光南採購、0.5藍筆、發票號"
+                    class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+                </div>
+              </div>
+            </div>
+
+            <button type="submit"
+              class="w-full py-2.5 px-4 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-sm transition-colors">
+              📥 確認買入並立即入庫
+            </button>
+          </form>
+
+          <!-- 右：快速登記誰已領取（出庫） -->
+          <form id="quickPickupOutForm" class="rounded-xl border border-blue-200 bg-blue-50/40 p-5 flex flex-col justify-between space-y-4">
+            <div class="space-y-4">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <h2 class="text-base sm:text-lg font-bold text-navy-900">📤 快速登記誰已領取（出庫）</h2>
+                  <p class="text-xs text-slate-600 mt-0.5">點選教務處同仁與品項，立即扣減庫存並留存領取紀錄</p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="px-2.5 py-1 rounded-full bg-blue-100 text-navy-800 text-xs font-semibold">
+                    今日已領 ${todayOutCount} 筆
+                  </span>
+                </div>
+              </div>
+
+              <!-- 教務處人員快速點選區 -->
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="block text-xs font-semibold text-slate-700">
+                    1. 點選領取人（目前選擇：<span class="text-navy-900 font-bold" id="selectedStaffLabel">${
+                      selectedStaff ? escapeHtml(`${selectedStaff.title} ${selectedStaff.name}`) : '尚未選擇'
+                    }</span>）
+                  </label>
+                  <button type="button" id="toggleStaffEditorBtn"
+                    class="text-xs font-semibold text-indigo-700 hover:underline">
+                    ${this.showStaffEditor ? '收合名單編輯' : '✏️ 修改職位／姓名'}
+                  </button>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  ${staffList
+                    .map((st) => {
+                      const active = st.id === this.outStaffId;
+                      return `
+                        <button type="button" data-action="select-pickup-staff" data-staff-id="${escapeHtml(st.id)}"
+                          class="px-2.5 py-1.5 rounded-lg border text-left transition-all ${
+                            active
+                              ? 'bg-navy-900 text-white border-navy-900 shadow-sm'
+                              : 'bg-white text-slate-800 border-slate-200 hover:border-navy-400 hover:bg-blue-50/60'
+                          }">
+                          <div class="text-[11px] leading-tight ${active ? 'text-navy-100' : 'text-slate-500'} truncate">${escapeHtml(st.title)}</div>
+                          <div class="text-sm font-bold leading-snug truncate">${escapeHtml(st.name || '（未填姓名）')}</div>
+                        </button>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <label class="block text-xs font-semibold text-slate-700">2. 搜尋並選擇領取品項</label>
+                <input type="search" id="quickOutSearch" value="${escapeHtml(this.outSearch)}"
+                  placeholder="輸入關鍵字快速篩選（如：影印紙、修正帶、L夾...）"
+                  class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+                <select id="quickOutItemSelect" name="itemId" required
+                  class="w-full px-3 py-2 text-sm font-medium border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-navy-600">
+                  ${this.buildItemSelectOptions(items, this.outSearch, this.outItemId)}
+                </select>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">3. 領取數量（單位：${escapeHtml(outItem?.unit || '個')}）</label>
+                  <input type="number" id="quickOutQtyInput" name="quantity" min="1" max="99999" required value="${Number(this.outQty) || 1}"
+                    class="w-full px-3 py-2 text-base font-bold text-center border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+                  <div class="flex flex-wrap gap-1.5 mt-2">
+                    ${[1, 2, 3, 5, 10]
+                      .map(
+                        (n) => `<button type="button" data-action="quick-out-set-qty" data-qty="${n}"
+                          class="px-2.5 py-1 text-xs font-semibold rounded-md bg-white border border-blue-300 text-navy-800 hover:bg-blue-100">${n}</button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">4. 備註（選填）</label>
+                  <input type="text" id="quickOutNoteInput" name="note" value="${escapeHtml(this.outNote)}"
+                    placeholder="例：段考用、會議用"
+                    class="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+                </div>
+              </div>
+            </div>
+
+            <button type="submit"
+              class="w-full py-2.5 px-4 rounded-lg bg-navy-900 hover:bg-navy-800 text-white font-bold text-sm shadow-sm transition-colors">
+              📤 確認登記領取並扣除庫存
+            </button>
+          </form>
+        </div>
+
+        <!-- 展開式教務處人員名單編輯區 -->
+        ${this.showStaffEditor ? this.renderStaffManagerSection(state, { compact: true }) : ''}
+
+        <!-- 買入與領取異動紀錄表 -->
+        <div class="space-y-3 pt-2">
+          <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+            <div>
+              <h3 class="text-base font-bold text-navy-900">📜 買入與領取紀錄明細（共 ${filteredLogs.length} 筆）</h3>
+            </div>
+            <div class="flex flex-wrap gap-2 items-center">
+              <select id="logFilterType" class="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white">
+                <option value="ALL" ${this.logFilterType === 'ALL' ? 'selected' : ''}>全部類型</option>
+                <option value="in" ${this.logFilterType === 'in' ? 'selected' : ''}>📥 僅買入入庫</option>
+                <option value="out" ${this.logFilterType === 'out' ? 'selected' : ''}>📤 僅同仁領取</option>
+              </select>
+              <select id="logFilterStaff" class="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white">
+                <option value="ALL" ${this.logFilterStaff === 'ALL' ? 'selected' : ''}>全部領取人</option>
+                ${staffList
+                  .map(
+                    (st) => `<option value="${escapeHtml(st.id)}" ${this.logFilterStaff === st.id ? 'selected' : ''}>${escapeHtml(st.title)} ${escapeHtml(st.name)}</option>`
+                  )
+                  .join('')}
+              </select>
+              <input type="search" id="logSearchInput" value="${escapeHtml(this.logSearch)}"
+                placeholder="搜尋品項、姓名或備註..."
+                class="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white w-48" />
+              <button type="button" id="exportLogsCsvBtn"
+                class="px-3.5 py-1.5 text-sm font-medium rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition-colors">
+                ⬇️ 匯出紀錄 CSV
+              </button>
+            </div>
+          </div>
+
+          ${
+            filteredLogs.length === 0
+              ? `<div class="py-10 text-center text-slate-500 border border-dashed border-slate-300 rounded-xl text-sm">
+                  目前尚無符合條件的買入或領取紀錄，請使用上方表單快速登記。
+                </div>`
+              : `<div class="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table class="w-full text-sm">
+                    <thead class="bg-navy-900 text-white">
+                      <tr>
+                        <th class="px-3 py-2.5 text-left whitespace-nowrap">登記時間</th>
+                        <th class="px-3 py-2.5 text-center whitespace-nowrap">類型</th>
+                        <th class="px-3 py-2.5 text-left">文具品項</th>
+                        <th class="px-3 py-2.5 text-center whitespace-nowrap">數量</th>
+                        <th class="px-3 py-2.5 text-center whitespace-nowrap">庫存變化</th>
+                        <th class="px-3 py-2.5 text-left whitespace-nowrap">領取職位與姓名</th>
+                        <th class="px-3 py-2.5 text-left">備註</th>
+                        <th class="px-3 py-2.5 text-center w-20">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200 bg-white">
+                      ${filteredLogs
+                        .slice(0, 200)
+                        .map((log) => {
+                          const isIn = log.type === 'in';
+                          return `
+                            <tr class="hover:bg-slate-50">
+                              <td class="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">${escapeHtml(formatDateTime(log.createdAt))}</td>
+                              <td class="px-3 py-2 text-center whitespace-nowrap">
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
+                                  isIn ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-navy-800'
+                                }">
+                                  ${isIn ? '📥 買入' : '📤 領取'}
+                                </span>
+                              </td>
+                              <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtml(log.itemName)}</td>
+                              <td class="px-3 py-2 text-center font-bold whitespace-nowrap ${isIn ? 'text-emerald-700' : 'text-blue-700'}">
+                                ${isIn ? '+' : '−'}${Number(log.quantity) || 0} ${escapeHtml(log.unit || '')}
+                              </td>
+                              <td class="px-3 py-2 text-center text-xs text-slate-600 whitespace-nowrap font-mono">
+                                ${Number(log.stockBefore) || 0} → ${Number(log.stockAfter) || 0}
+                              </td>
+                              <td class="px-3 py-2 whitespace-nowrap">
+                                ${
+                                  isIn
+                                    ? '<span class="text-slate-400 text-xs">—（採購入庫）</span>'
+                                    : `<span class="inline-flex items-center gap-1.5">
+                                        <span class="px-1.5 py-0.5 text-[11px] rounded bg-slate-100 text-slate-600 font-medium">${escapeHtml(log.staffTitle || '教務處')}</span>
+                                        <span class="font-semibold text-slate-800">${escapeHtml(log.staffName || '—')}</span>
+                                      </span>`
+                                }
+                              </td>
+                              <td class="px-3 py-2 text-xs text-slate-600">${escapeHtml(log.note || '—')}</td>
+                              <td class="px-3 py-2 text-center">
+                                <button type="button" data-action="delete-inventory-log" data-log-id="${escapeHtml(log.id)}"
+                                  class="px-2 py-1 text-xs rounded border border-rose-200 text-rose-600 hover:bg-rose-50">
+                                  撤銷
+                                </button>
+                              </td>
+                            </tr>
+                          `;
+                        })
+                        .join('')}
+                    </tbody>
+                  </table>
+                </div>`
+          }
+        </div>
+      </div>
     `;
   }
 
@@ -760,7 +1183,10 @@ class AdminView {
           </form>
         </section>
 
-        <!-- 2. 表單學期與繳件期限設定 -->
+        <!-- 2. 教務處職位與人員名單管理 -->
+        ${this.renderStaffManagerSection(state)}
+
+        <!-- 3. 表單學期與繳件期限設定 -->
         <section class="border border-slate-200 rounded-xl p-5 space-y-4 bg-white">
           <h3 class="text-base font-bold text-navy-900">📅 表單當期資訊設定</h3>
           <form id="generalSettingsForm" class="space-y-4">
@@ -895,6 +1321,323 @@ class AdminView {
       this.catalogOnlyLowStock = true;
       this.catalogCategory = 'ALL';
       this.render(container);
+    });
+
+    // ===== 分頁 0 事件（快速買入與領取登記） =====
+    container.querySelector('#quickInSearch')?.addEventListener('input', (e) => {
+      this.inSearch = e.target.value;
+      const sel = container.querySelector('#quickInItemSelect');
+      if (sel) {
+        const items = this.store.getState().items || [];
+        sel.innerHTML = this.buildItemSelectOptions(items, this.inSearch, this.inItemId);
+        this.inItemId = sel.value || '';
+      }
+    });
+
+    container.querySelector('#quickInItemSelect')?.addEventListener('change', (e) => {
+      this.inItemId = e.target.value;
+      this.render(container);
+    });
+
+    container.querySelector('#quickInQtyInput')?.addEventListener('input', (e) => {
+      this.inQty = Math.max(1, Number(e.target.value) || 1);
+    });
+
+    container.querySelector('#quickInNoteInput')?.addEventListener('input', (e) => {
+      this.inNote = e.target.value;
+    });
+
+    container.querySelectorAll('[data-action="quick-in-add-qty"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const add = Number(btn.dataset.qty) || 1;
+        const inp = container.querySelector('#quickInQtyInput');
+        const cur = Number(inp?.value) || 0;
+        const next = cur + add;
+        this.inQty = next;
+        if (inp) inp.value = String(next);
+      });
+    });
+
+    container.querySelector('#quickPurchaseInForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const itemId = container.querySelector('#quickInItemSelect')?.value || this.inItemId;
+      const quantity = Number(container.querySelector('#quickInQtyInput')?.value) || 0;
+      const note = container.querySelector('#quickInNoteInput')?.value || '';
+      if (!itemId) {
+        this.onToast?.('請先選擇要登記買入的品項', 'error');
+        return;
+      }
+      if (quantity < 1) {
+        this.onToast?.('買入數量必須大於 0', 'error');
+        return;
+      }
+      try {
+        const log = await this.store.recordInventoryTransaction({
+          type: 'in',
+          itemId,
+          quantity,
+          note,
+        });
+        this.inQty = 1;
+        this.inNote = '';
+        this.onToast?.(
+          `已登記買入「${log.itemName}」+${log.quantity} ${log.unit}（目前庫存 ${log.stockAfter} ${log.unit}）`,
+          'success'
+        );
+      } catch (err) {
+        this.onToast?.(`登記買入失敗：${err.message}`, 'error');
+      }
+    });
+
+    container.querySelectorAll('[data-action="select-pickup-staff"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.outStaffId = btn.dataset.staffId;
+        this.render(container);
+      });
+    });
+
+    container.querySelector('#toggleStaffEditorBtn')?.addEventListener('click', () => {
+      this.showStaffEditor = !this.showStaffEditor;
+      this.render(container);
+    });
+
+    container.querySelector('#closeStaffEditorBtn')?.addEventListener('click', () => {
+      this.showStaffEditor = false;
+      this.render(container);
+    });
+
+    container.querySelector('#quickOutSearch')?.addEventListener('input', (e) => {
+      this.outSearch = e.target.value;
+      const sel = container.querySelector('#quickOutItemSelect');
+      if (sel) {
+        const items = this.store.getState().items || [];
+        sel.innerHTML = this.buildItemSelectOptions(items, this.outSearch, this.outItemId);
+        this.outItemId = sel.value || '';
+      }
+    });
+
+    container.querySelector('#quickOutItemSelect')?.addEventListener('change', (e) => {
+      this.outItemId = e.target.value;
+      this.render(container);
+    });
+
+    container.querySelector('#quickOutQtyInput')?.addEventListener('input', (e) => {
+      this.outQty = Math.max(1, Number(e.target.value) || 1);
+    });
+
+    container.querySelector('#quickOutNoteInput')?.addEventListener('input', (e) => {
+      this.outNote = e.target.value;
+    });
+
+    container.querySelectorAll('[data-action="quick-out-set-qty"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const qty = Number(btn.dataset.qty) || 1;
+        this.outQty = qty;
+        const inp = container.querySelector('#quickOutQtyInput');
+        if (inp) inp.value = String(qty);
+      });
+    });
+
+    container.querySelector('#quickPickupOutForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const staffList = this.store.getStaffList();
+      const staff = staffList.find((s) => s.id === this.outStaffId);
+      if (!staff) {
+        this.onToast?.('請先點選領取人', 'error');
+        return;
+      }
+      const itemId = container.querySelector('#quickOutItemSelect')?.value || this.outItemId;
+      const quantity = Number(container.querySelector('#quickOutQtyInput')?.value) || 0;
+      const note = container.querySelector('#quickOutNoteInput')?.value || '';
+      if (!itemId) {
+        this.onToast?.('請先選擇領取品項', 'error');
+        return;
+      }
+      if (quantity < 1) {
+        this.onToast?.('領取數量必須大於 0', 'error');
+        return;
+      }
+      const item = (this.store.getState().items || []).find((i) => i.id === itemId);
+      if (item && Number(item.stock || 0) < quantity) {
+        const ok = confirm(
+          `「${item.name}」目前庫存僅剩 ${Number(item.stock) || 0} ${item.unit}，小於本次領取數量 ${quantity} ${item.unit}。\n仍要登記領取（庫存將扣至 0）嗎？`
+        );
+        if (!ok) return;
+      }
+      try {
+        const log = await this.store.recordInventoryTransaction({
+          type: 'out',
+          itemId,
+          quantity,
+          staffId: staff.id,
+          staffTitle: staff.title,
+          staffName: staff.name,
+          note,
+        });
+        this.outQty = 1;
+        this.outNote = '';
+        this.onToast?.(
+          `已登記「${log.staffTitle} ${log.staffName}」領取「${log.itemName}」${log.quantity} ${log.unit}（剩餘庫存 ${log.stockAfter} ${log.unit}）`,
+          'success'
+        );
+      } catch (err) {
+        this.onToast?.(`登記領取失敗：${err.message}`, 'error');
+      }
+    });
+
+    container.querySelector('#logFilterType')?.addEventListener('change', (e) => {
+      this.logFilterType = e.target.value;
+      this.render(container);
+    });
+
+    container.querySelector('#logFilterStaff')?.addEventListener('change', (e) => {
+      this.logFilterStaff = e.target.value;
+      this.render(container);
+    });
+
+    container.querySelector('#logSearchInput')?.addEventListener('input', (e) => {
+      this.logSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      this.render(container);
+      const nextInput = container.querySelector('#logSearchInput');
+      if (nextInput) {
+        nextInput.focus();
+        nextInput.setSelectionRange(pos, pos);
+      }
+    });
+
+    container.querySelector('#exportLogsCsvBtn')?.addEventListener('click', () => {
+      const logs = this.store.getState().inventoryLogs || [];
+      const q = this.logSearch.trim().toLowerCase();
+      const filtered = logs.filter((log) => {
+        if (this.logFilterType !== 'ALL' && log.type !== this.logFilterType) return false;
+        if (this.logFilterStaff !== 'ALL') {
+          if (log.type !== 'out') return false;
+          const staffKey = log.staffId || `${log.staffTitle}|${log.staffName}`;
+          if (staffKey !== this.logFilterStaff && log.staffName !== this.logFilterStaff) return false;
+        }
+        if (q) {
+          const hay = [log.itemName, log.staffTitle, log.staffName, log.note, log.unit]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const rows = [
+        ['登記時間', '類型', '品項名稱', '數量變化', '單位', '異動前庫存', '異動後庫存', '領取職位', '領取人姓名', '備註', '登記帳號'],
+      ];
+      for (const l of filtered) {
+        rows.push([
+          formatDateTime(l.createdAt),
+          l.type === 'in' ? '買入入庫' : '同仁領取',
+          l.itemName,
+          l.type === 'in' ? `+${l.quantity}` : `-${l.quantity}`,
+          l.unit,
+          l.stockBefore,
+          l.stockAfter,
+          l.staffTitle || '',
+          l.staffName || '',
+          l.note || '',
+          l.operatorEmail || '',
+        ]);
+      }
+      downloadCsv(`教務處耗材買入與領取紀錄_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+      this.onToast?.('已匯出買入與領取紀錄 CSV', 'success');
+    });
+
+    container.querySelectorAll('[data-action="delete-inventory-log"]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const logId = btn.dataset.logId;
+        const target = (this.store.getState().inventoryLogs || []).find((l) => l.id === logId);
+        if (!target) return;
+        const label =
+          target.type === 'in'
+            ? `買入「${target.itemName}」+${target.quantity} ${target.unit}`
+            : `「${target.staffTitle} ${target.staffName}」領取「${target.itemName}」${target.quantity} ${target.unit}`;
+        if (!confirm(`確定要撤銷此筆紀錄嗎？\n${label}\n\n（系統將同步還原該品項的庫存數量）`)) return;
+        try {
+          await this.store.deleteInventoryLog(logId, true);
+          this.onToast?.('已撤銷該筆紀錄並還原庫存', 'info');
+        } catch (err) {
+          this.onToast?.(`撤銷失敗：${err.message}`, 'error');
+        }
+      });
+    });
+
+    // ===== 共用：教務處職位與人員名單管理事件 =====
+    container.querySelectorAll('[data-staff-editor]').forEach((editorEl) => {
+      const tbody = editorEl.querySelector('[data-staff-tbody]');
+
+      editorEl.querySelector('[data-action="staff-add-row"]')?.addEventListener('click', () => {
+        if (!tbody) return;
+        const newId = `staff-${Date.now().toString(36)}`;
+        const tr = document.createElement('tr');
+        tr.setAttribute('data-staff-row', '');
+        tr.setAttribute('data-staff-id', newId);
+        tr.innerHTML = `
+          <td class="px-2.5 py-1.5">
+            <input type="text" data-staff-field="department" value="教務處"
+              class="w-full px-2 py-1 text-sm border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+          </td>
+          <td class="px-2.5 py-1.5">
+            <input type="text" data-staff-field="title" value="" placeholder="例：幹事"
+              class="w-full px-2 py-1 text-sm border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+          </td>
+          <td class="px-2.5 py-1.5">
+            <input type="text" data-staff-field="name" value="" placeholder="請輸入姓名"
+              class="w-full px-2 py-1 text-sm font-medium border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-navy-600" />
+          </td>
+          <td class="px-2.5 py-1.5 text-center">
+            <button type="button" data-action="staff-remove-row"
+              class="px-2 py-1 text-xs rounded border border-rose-200 text-rose-600 hover:bg-rose-50">刪除</button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+        tr.querySelector('[data-staff-field="title"]')?.focus();
+      });
+
+      tbody?.addEventListener('click', (e) => {
+        const removeBtn = e.target.closest('[data-action="staff-remove-row"]');
+        if (removeBtn) {
+          removeBtn.closest('[data-staff-row]')?.remove();
+        }
+      });
+
+      editorEl.querySelector('[data-action="staff-save-all"]')?.addEventListener('click', async () => {
+        if (!tbody) return;
+        const rows = Array.from(tbody.querySelectorAll('[data-staff-row]'));
+        const nextList = rows
+          .map((row) => ({
+            id: row.dataset.staffId || `staff-${Date.now().toString(36)}`,
+            department: row.querySelector('[data-staff-field="department"]')?.value.trim() || '教務處',
+            title: row.querySelector('[data-staff-field="title"]')?.value.trim() || '',
+            name: row.querySelector('[data-staff-field="name"]')?.value.trim() || '',
+          }))
+          .filter((s) => s.title || s.name);
+
+        if (nextList.length === 0) {
+          this.onToast?.('人員名單不可全部為空', 'error');
+          return;
+        }
+        try {
+          await this.store.updateStaffList(nextList);
+          this.onToast?.(`已儲存教務處人員名單（共 ${nextList.length} 位）`, 'success');
+        } catch (err) {
+          this.onToast?.(`儲存人員名單失敗：${err.message}`, 'error');
+        }
+      });
+
+      editorEl.querySelector('[data-action="staff-reset-default"]')?.addEventListener('click', async () => {
+        if (!confirm('確定要還原為預設的 12 位教務處職位與人員名單嗎？')) return;
+        try {
+          await this.store.resetDefaultStaff();
+          this.onToast?.('已還原預設 12 位教務處人員名單', 'info');
+        } catch (err) {
+          this.onToast?.(`還原失敗：${err.message}`, 'error');
+        }
+      });
     });
 
     // ===== 分頁 1 事件 =====
