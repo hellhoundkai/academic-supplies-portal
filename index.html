@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>教務處行政人員文具、耗材暨設備採購需求登記表</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              navy: {
+                50: '#f0f4f8',
+                100: '#d9e2ec',
+                200: '#bcccdc',
+                300: '#9fb3c8',
+                400: '#829ab1',
+                500: '#627d98',
+                600: '#486581',
+                700: '#334e68',
+                800: '#1f3a5f',
+                900: '#13294b',
+              },
+            },
+          },
+        },
+      };
+    </script>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased min-h-screen">
+    <!-- 頂部導覽列 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm no-print">
+      <div class="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-lg bg-navy-900 text-white flex items-center justify-center font-bold text-base shrink-0">
+            教
+          </div>
+          <div class="truncate">
+            <div class="text-sm sm:text-base font-bold text-navy-900 truncate">教務處耗材與文具需求系統</div>
+            <div class="text-[11px] text-slate-500 hidden sm:block">Academic Affairs Supplies &amp; Inventory Portal</div>
+          </div>
+        </div>
+
+        <nav class="flex items-center gap-2 shrink-0">
+          <button type="button" id="navFormBtn"
+            class="px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors">
+            📝 同仁需求登記
+          </button>
+          <button type="button" id="navAdminBtn"
+            class="px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors">
+            🔐 管理介面
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main id="appMain" class="px-4 py-6 no-print">
+      <div class="max-w-4xl mx-auto py-20 text-center text-slate-500">載入系統資料中...</div>
+    </main>
+
+    <!-- 教務主任 Google 信箱驗證登入彈窗 -->
+    <div id="loginModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 no-print">
+      <div class="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md overflow-hidden">
+        <div class="bg-navy-900 px-6 py-4 text-white flex items-center justify-between">
+          <h2 class="text-base font-bold">🔐 教務主任管理介面登入</h2>
+          <button type="button" id="closeLoginModalBtn" class="text-navy-200 hover:text-white text-lg leading-none">✕</button>
+        </div>
+        <div id="loginModalBody" class="p-6 space-y-4"></div>
+      </div>
+    </div>
+
+    <!-- 紙本列印專區（僅列印時顯示） -->
+    <div id="printSheet" class="print-only hidden"></div>
+
+    <!-- Toast 通知容器 -->
+    <div id="toastContainer" class="fixed top-20 right-4 z-50 space-y-2 no-print pointer-events-none"></div>
+
+    <script defer src="./js/firebaseConfig.js"></script>
+    <script defer src="./js/defaultData.js"></script>
+    <script defer src="./js/store.js"></script>
+    <script defer src="./js/formView.js"></script>
+    <script defer src="./js/adminView.js"></script>
+    <script defer src="./js/app.js"></script>
+  </body>
+</html>

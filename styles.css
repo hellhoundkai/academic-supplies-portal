@@ -1,0 +1,54 @@
+/* 教務處耗材登記系統客製樣式與列印排版 */
+body {
+  font-family: 'Noto Sans TC', 'Microsoft JhengHei', 'PingFang TC', system-ui, -apple-system, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+/* 紙本列印排版（完全比照正式公文採購表格式） */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11pt;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #334155;
+    padding: 6px 8px;
+  }
+
+  .print-table th {
+    background-color: #13294b !important;
+    color: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-sign-box {
+    height: 76px;
+    vertical-align: bottom;
+    text-align: center;
+  }
+}
