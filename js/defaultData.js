@@ -31,6 +31,8 @@
     { id: 'staff-10', department: '教務處', title: '註冊協辦', name: '盧國峯' },
     { id: 'staff-11', department: '教務處', title: '教學協辦', name: '葉育玲' },
     { id: 'staff-12', department: '教務處', title: '設備協辦', name: '鄭士鴻' },
+    { id: 'staff-13', department: '教務處', title: '教學幹事', name: '教學幹事' },
+    { id: 'staff-14', department: '教務處', title: '註冊幹事', name: '註冊幹事' },
   ];
 
   App.DEFAULT_SETTINGS = {

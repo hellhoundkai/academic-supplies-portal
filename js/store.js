@@ -30,6 +30,22 @@
     return Boolean(cfg && cfg.apiKey && cfg.authDomain && cfg.projectId && cfg.appId);
   }
 
+  function ensureAddedDefaultTitles(list) {
+    if (!Array.isArray(list) || list.length === 0) return deepClone(DEFAULT_STAFF);
+    // 若仍為舊版預設 12 筆（staff-01..staff-12），自動補上新增的教學幹事與註冊幹事
+    const isLegacy12 =
+      list.length === 12 &&
+      list.every((s, idx) => s && s.id === `staff-${String(idx + 1).padStart(2, '0')}`);
+    if (!isLegacy12) return list;
+    const next = list.slice();
+    for (const extra of DEFAULT_STAFF.slice(12)) {
+      if (!next.some((s) => s.title === extra.title)) {
+        next.push({ ...extra });
+      }
+    }
+    return next;
+  }
+
   class SupplyStore {
     constructor() {
       this.listeners = new Set();
@@ -125,7 +141,7 @@
             ...parsed,
             staffList:
               Array.isArray(parsed.staffList) && parsed.staffList.length > 0
-                ? parsed.staffList
+                ? ensureAddedDefaultTitles(parsed.staffList)
                 : deepClone(DEFAULT_STAFF),
             firebaseConfig: {
               ...deepClone(DEFAULT_SETTINGS.firebaseConfig),
@@ -220,7 +236,7 @@
                 ...remote,
                 staffList:
                   Array.isArray(remote.staffList) && remote.staffList.length > 0
-                    ? remote.staffList
+                    ? ensureAddedDefaultTitles(remote.staffList)
                     : this.getStaffList(),
                 firebaseConfig: this.state.settings.firebaseConfig,
               };
