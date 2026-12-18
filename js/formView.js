@@ -23,12 +23,30 @@ class FormView {
     this.lastSubmitted = null;
   }
 
+  getStaffTitleOptions() {
+    const staffList = this.store.getStaffList ? this.store.getStaffList() : [];
+    const titles = [];
+    for (const st of staffList) {
+      const t = String(st.title || '').trim();
+      if (t && !titles.includes(t)) titles.push(t);
+    }
+    return titles;
+  }
+
+  inferDepartmentFromTitle(title) {
+    const t = String(title || '').trim();
+    if (t.includes('教學')) return '教學組';
+    if (t.includes('註冊')) return '註冊組';
+    if (t.includes('設備')) return '設備組';
+    if (t.includes('資訊') || t.includes('系統師')) return '資訊組';
+    return '幹事/其他';
+  }
+
   resetDraft() {
     const settings = this.store.getState().settings;
+    const titles = this.getStaffTitleOptions();
     this.draft = {
-      department: '教學組',
-      departmentOther: '',
-      applicantName: '',
+      applicantTitle: titles[0] || '',
       academicYear: settings.academicYear || '115',
       semester: settings.semester || '1',
       selectedItems: {}, // { [itemId]: { checked: true, quantity: 1, note: '' } }
@@ -58,6 +76,10 @@ class FormView {
 
     const counts = this.getSelectedCount();
     const query = this.searchQuery.trim().toLowerCase();
+    const staffTitles = this.getStaffTitleOptions();
+    if (!this.draft.applicantTitle || (staffTitles.length > 0 && !staffTitles.includes(this.draft.applicantTitle))) {
+      this.draft.applicantTitle = staffTitles[0] || '';
+    }
 
     const categorySectionsHtml = CATEGORIES.map((cat) => {
       let catItems = activeItems.filter((i) => i.categoryId === cat.id);
@@ -208,31 +230,23 @@ class FormView {
 
           <div class="p-5 sm:p-6 space-y-4">
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 border border-slate-200 rounded-lg p-4 bg-slate-50/70">
-              <!-- 申請組別 -->
-              <div class="lg:col-span-7 space-y-2">
-                <label class="block text-sm font-semibold text-navy-900">申請組別 <span class="text-rose-500">*</span></label>
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-                  ${DEPARTMENTS.map(
-                    (dept) => `
-                      <label class="inline-flex items-center gap-1.5 text-sm cursor-pointer">
-                        <input type="radio" name="department" value="${escapeHtml(dept)}" ${this.draft.department === dept ? 'checked' : ''}
-                          class="text-navy-800 focus:ring-navy-600" />
-                        <span>${escapeHtml(dept)}</span>
-                      </label>
-                    `
-                  ).join('')}
-                  <input
-                    type="text"
-                    id="departmentOtherInput"
-                    placeholder="請填寫組別／職稱"
-                    value="${escapeHtml(this.draft.departmentOther)}"
-                    class="${this.draft.department === '幹事/其他' ? '' : 'hidden'} px-2.5 py-1 text-sm border border-slate-300 rounded-md w-40 bg-white focus:outline-none focus:ring-2 focus:ring-navy-600"
-                  />
-                </div>
+              <!-- 申請人員（職稱下拉式選單） -->
+              <div class="lg:col-span-5 space-y-1.5">
+                <label for="applicantTitleSelect" class="block text-sm font-semibold text-navy-900">申請人員（職稱） <span class="text-rose-500">*</span></label>
+                <select
+                  id="applicantTitleSelect"
+                  class="w-full px-3 py-2 text-sm font-medium border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-navy-600"
+                >
+                  ${staffTitles
+                    .map(
+                      (title) => `<option value="${escapeHtml(title)}" ${this.draft.applicantTitle === title ? 'selected' : ''}>${escapeHtml(title)}</option>`
+                    )
+                    .join('')}
+                </select>
               </div>
 
               <!-- 學年度／學期 -->
-              <div class="lg:col-span-5 space-y-2">
+              <div class="lg:col-span-4 space-y-1.5">
                 <label class="block text-sm font-semibold text-navy-900">學年度／學期</label>
                 <div class="flex items-center gap-2 text-sm">
                   <input type="text" id="academicYearInput" value="${escapeHtml(this.draft.academicYear)}"
@@ -244,36 +258,11 @@ class FormView {
                 </div>
               </div>
 
-              <!-- 申請人姓名 -->
-              <div class="lg:col-span-7 space-y-1.5">
-                <label for="applicantNameInput" class="block text-sm font-semibold text-navy-900">申請人姓名 <span class="text-rose-500">*</span></label>
-                <div class="flex flex-wrap items-center gap-2">
-                  <select
-                    id="quickStaffSelect"
-                    class="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-navy-600"
-                  >
-                    <option value="">快速帶入教務處同仁…</option>
-                    ${(this.store.getStaffList ? this.store.getStaffList() : [])
-                      .map(
-                        (st) => `<option value="${escapeHtml(st.id)}">${escapeHtml(st.title)}｜${escapeHtml(st.name)}</option>`
-                      )
-                      .join('')}
-                  </select>
-                  <input
-                    type="text"
-                    id="applicantNameInput"
-                    placeholder="請輸入您的姓名"
-                    value="${escapeHtml(this.draft.applicantName)}"
-                    class="flex-1 min-w-[160px] sm:max-w-[220px] px-3 py-2 text-sm border border-slate-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-navy-600"
-                  />
-                </div>
-              </div>
-
               <!-- 繳件期限 -->
-              <div class="lg:col-span-5 flex items-center">
-                <div class="w-full rounded-lg bg-amber-50 border border-amber-200 px-4 py-2.5 flex items-center justify-between">
-                  <span class="text-sm font-semibold text-amber-900">繳件期限</span>
-                  <span class="text-sm font-bold text-amber-800">${escapeHtml(settings.deadline || '12 月 21 日(一)')}</span>
+              <div class="lg:col-span-3 flex items-end">
+                <div class="w-full rounded-lg bg-amber-50 border border-amber-200 px-3.5 py-2 flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold text-amber-900 whitespace-nowrap">繳件期限</span>
+                  <span class="text-sm font-bold text-amber-800 whitespace-nowrap">${escapeHtml(settings.deadline || '12 月 21 日(一)')}</span>
                 </div>
               </div>
             </div>
@@ -374,10 +363,6 @@ class FormView {
   }
 
   renderSuccessView(req) {
-    const deptLabel = req.department === '幹事/其他' && req.departmentOther
-      ? `幹事/其他（${req.departmentOther}）`
-      : req.department;
-
     return `
       <div class="max-w-3xl mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8 space-y-6">
         <div class="text-center space-y-2">
@@ -388,13 +373,9 @@ class FormView {
           </p>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 rounded-xl p-4 text-sm border border-slate-200">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 rounded-xl p-4 text-sm border border-slate-200">
           <div>
-            <div class="text-xs text-slate-500">申請組別</div>
-            <div class="font-semibold text-slate-800 mt-0.5">${escapeHtml(deptLabel)}</div>
-          </div>
-          <div>
-            <div class="text-xs text-slate-500">申請人</div>
+            <div class="text-xs text-slate-500">申請人員（職稱）</div>
             <div class="font-semibold text-slate-800 mt-0.5">${escapeHtml(req.applicantName)}</div>
           </div>
           <div>
@@ -482,53 +463,9 @@ class FormView {
   }
 
   bindEvents(container) {
-    // 申請組別
-    container.querySelectorAll('input[name="department"]').forEach((radio) => {
-      radio.addEventListener('change', (e) => {
-        this.draft.department = e.target.value;
-        const otherInput = container.querySelector('#departmentOtherInput');
-        if (otherInput) {
-          otherInput.classList.toggle('hidden', this.draft.department !== '幹事/其他');
-        }
-      });
-    });
-
-    container.querySelector('#departmentOtherInput')?.addEventListener('input', (e) => {
-      this.draft.departmentOther = e.target.value;
-    });
-    container.querySelector('#applicantNameInput')?.addEventListener('input', (e) => {
-      this.draft.applicantName = e.target.value;
-    });
-    container.querySelector('#quickStaffSelect')?.addEventListener('change', (e) => {
-      const staffId = e.target.value;
-      if (!staffId) return;
-      const staffList = this.store.getStaffList ? this.store.getStaffList() : [];
-      const st = staffList.find((s) => s.id === staffId);
-      if (!st) return;
-
-      this.draft.applicantName = st.name || '';
-      const nameInput = container.querySelector('#applicantNameInput');
-      if (nameInput) nameInput.value = this.draft.applicantName;
-
-      // 依職稱自動對應申請組別
-      const title = st.title || '';
-      let mappedDept = '幹事/其他';
-      if (title.includes('教學')) mappedDept = '教學組';
-      else if (title.includes('註冊')) mappedDept = '註冊組';
-      else if (title.includes('設備')) mappedDept = '設備組';
-      else if (title.includes('資訊') || title.includes('系統師')) mappedDept = '資訊組';
-
-      this.draft.department = mappedDept;
-      this.draft.departmentOther = mappedDept === '幹事/其他' ? title : '';
-
-      container.querySelectorAll('input[name="department"]').forEach((r) => {
-        r.checked = r.value === mappedDept;
-      });
-      const otherInput = container.querySelector('#departmentOtherInput');
-      if (otherInput) {
-        otherInput.value = this.draft.departmentOther;
-        otherInput.classList.toggle('hidden', mappedDept !== '幹事/其他');
-      }
+    // 申請人員（職稱下拉式選單）
+    container.querySelector('#applicantTitleSelect')?.addEventListener('change', (e) => {
+      this.draft.applicantTitle = e.target.value;
     });
     container.querySelector('#academicYearInput')?.addEventListener('input', (e) => {
       this.draft.academicYear = e.target.value;
@@ -663,15 +600,10 @@ class FormView {
 
     // 送出表單
     container.querySelector('#submitFormBtn')?.addEventListener('click', async () => {
-      const name = this.draft.applicantName.trim();
-      if (!name) {
-        this.onToast?.('請填寫「申請人姓名」', 'error');
-        container.querySelector('#applicantNameInput')?.focus();
-        return;
-      }
-      if (this.draft.department === '幹事/其他' && !this.draft.departmentOther.trim()) {
-        this.onToast?.('選擇「幹事/其他」時，請填寫具體組別或職稱', 'error');
-        container.querySelector('#departmentOtherInput')?.focus();
+      const title = String(this.draft.applicantTitle || '').trim();
+      if (!title) {
+        this.onToast?.('請選擇「申請人員（職稱）」', 'error');
+        container.querySelector('#applicantTitleSelect')?.focus();
         return;
       }
 
@@ -698,11 +630,12 @@ class FormView {
         return;
       }
 
+      const inferredDept = this.inferDepartmentFromTitle(title);
       try {
         const created = await this.store.submitRequest({
-          department: this.draft.department,
-          departmentOther: this.draft.departmentOther.trim(),
-          applicantName: name,
+          department: inferredDept,
+          departmentOther: inferredDept === '幹事/其他' ? title : '',
+          applicantName: title,
           academicYear: this.draft.academicYear.trim(),
           semester: this.draft.semester.trim(),
           items: chosenItems,

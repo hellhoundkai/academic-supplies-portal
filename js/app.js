@@ -202,10 +202,6 @@ class App {
 
   printRequest(req) {
     const settings = store.getState().settings;
-    const deptLabel =
-      req.department === '幹事/其他' && req.departmentOther
-        ? `幹事/其他：${req.departmentOther}`
-        : req.department;
 
     const stdRows = (req.items || [])
       .map(
@@ -241,12 +237,12 @@ class App {
         </h1>
         <table class="print-table" style="margin-bottom:14px;">
           <tr>
-            <td style="width:58%;"><strong>申請組別：</strong>${escapeHtml(deptLabel)}</td>
+            <td style="width:55%;"><strong>申請人員（職稱）：</strong>${escapeHtml(req.applicantName)}</td>
             <td><strong>學年度／學期：</strong>${escapeHtml(req.academicYear)} 學年度 第 ${escapeHtml(req.semester)} 學期</td>
           </tr>
           <tr>
-            <td><strong>申請人姓名：</strong>${escapeHtml(req.applicantName)}</td>
-            <td><strong>申請單號：</strong>${escapeHtml(req.id)}　<strong>繳件期限：</strong>${escapeHtml(req.deadline || settings.deadline)}</td>
+            <td><strong>申請單號：</strong>${escapeHtml(req.id)}</td>
+            <td><strong>繳件期限：</strong>${escapeHtml(req.deadline || settings.deadline)}</td>
           </tr>
         </table>
 
